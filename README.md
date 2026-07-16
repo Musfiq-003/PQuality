@@ -349,4 +349,4 @@ See `docs/architecture/overview.md` for the full architectural blueprint.
 - Dependency Injection
 - Repository Pattern
 - 12-Factor configuration
-- Type-safe end to end (Pydantic v2, TypeScript strict)
+- Type-safe end to end ( Pydantic v2, TypeScript strict )
