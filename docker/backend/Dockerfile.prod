@@ -1,0 +1,67 @@
+# syntax=docker/dockerfile:1.7
+# ─────────────────────────────────────────────────────────────────────────────
+# Backend — production image (multi-stage, non-root, slim)
+# ─────────────────────────────────────────────────────────────────────────────
+FROM python:3.11-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential libpq-dev curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/pyproject.toml /build/backend/pyproject.toml
+RUN pip install --upgrade pip \
+ && pip wheel --wheel-dir /wheels -e /build/backend \
+ && pip wheel --wheel-dir /wheels gunicorn uvicorn[standard]
+
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app/backend:/app \
+    APP_ENV=production \
+    APP_PORT=8000 \
+    WEB_CONCURRENCY=4 \
+    GUNICORN_TIMEOUT=60
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libpq5 curl tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 1001 app \
+    && useradd  --system --uid 1001 --gid app --home /app app
+
+WORKDIR /app
+
+COPY --from=builder /wheels /wheels
+COPY backend/pyproject.toml /app/backend/pyproject.toml
+RUN pip install --no-index --find-links=/wheels -e /app/backend \
+ && pip install --no-index --find-links=/wheels gunicorn "uvicorn[standard]" \
+ && rm -rf /wheels
+
+COPY --chown=app:app backend  /app/backend
+COPY --chown=app:app engines  /app/engines
+COPY --chown=app:app plugins  /app/plugins
+COPY --chown=app:app llm      /app/llm
+COPY --chown=app:app workers  /app/workers
+
+USER app
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://localhost:${APP_PORT}/api/v1/livez || exit 1
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["sh", "-c", "gunicorn app.main:app \
+     --bind 0.0.0.0:${APP_PORT} \
+     --workers ${WEB_CONCURRENCY} \
+     --worker-class uvicorn.workers.UvicornWorker \
+     --timeout ${GUNICORN_TIMEOUT} \
+     --access-logfile - --error-logfile -"]

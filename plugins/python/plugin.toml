@@ -1,0 +1,15 @@
+[plugin]
+name = "python"
+version = "0.1.0"
+description = "Python language support: scan, parse, test, coverage, lint, format, docs."
+api = ">=1.0,<2.0"
+entry_point = "plugins.python.plugin:PythonLanguagePlugin"
+kind = "engine"
+tags = ["language", "python"]
+
+[plugin.default_config.lint]
+select = []
+ignore = []
+
+[plugin.default_config.coverage]
+source = ["."]
